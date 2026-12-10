@@ -10,6 +10,7 @@ from traffic_monitor.alerts.observer import CollectingAlertListener
 from traffic_monitor.config import MonitorSettings
 from traffic_monitor.service import TrafficMonitor
 from traffic_monitor.sources.factory import SourceMode, resolve_traffic_source
+from traffic_monitor.sources.formats.packet_slice import PacketSlice
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -52,7 +53,20 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="BPS",
         help="Порог алерта, байт/с (по умолчанию 5000).",
     )
+    parser.add_argument(
+        "--pcap-slice",
+        type=str,
+        default="",
+        metavar="START:STOP:STEP",
+        help="Срез кадров в файле (как slice; пример 0:5000:10). Пусто — весь файл.",
+    )
     return parser
+
+
+def _parse_pcap_slice(spec: str) -> PacketSlice | None:
+    if not spec.strip():
+        return None
+    return PacketSlice.parse(spec)
 
 
 def run_demo(argv: Sequence[str] | None = None) -> int:
@@ -61,9 +75,16 @@ def run_demo(argv: Sequence[str] | None = None) -> int:
         print("Ошибка: --cycles должен быть >= 1", file=sys.stderr)
         return 2
 
+    try:
+        pcap_slice = _parse_pcap_slice(args.pcap_slice)
+    except ValueError as exc:
+        print(f"Ошибка --pcap-slice: {exc}", file=sys.stderr)
+        return 2
+
     resolution = resolve_traffic_source(
         prefer_real=bool(args.real),
         pcap_path=args.pcap,
+        pcap_slice=pcap_slice,
         auto_fallback=args.auto_fallback,
     )
 

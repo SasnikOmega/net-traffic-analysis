@@ -4,7 +4,8 @@ import pytest
 
 from traffic_monitor.service import TrafficMonitor
 from traffic_monitor.config import MonitorSettings
-from traffic_monitor.sources.formats.pcap import PcapFileTrafficSource, summarize_pcap_file
+from traffic_monitor.sources.formats.capture import CaptureFileTrafficSource, summarize_pcap_file
+from traffic_monitor.sources.formats.packet_slice import PacketSlice
 from traffic_monitor.sources.simulated import SimulatedTrafficSource
 
 PCAPS_DIR = Path(__file__).resolve().parents[1] / "pcaps"
@@ -39,8 +40,15 @@ def test_smallest_pcap_summary():
 
 
 @pytest.mark.skipif(not SMALLEST_PCAP.is_file(), reason="нет файла в pcaps/")
+def test_pcap_slice_reduces_count():
+    full = summarize_pcap_file(SMALLEST_PCAP)
+    part = summarize_pcap_file(SMALLEST_PCAP, packet_slice=PacketSlice(0, 100, 1))
+    assert part["frames_selected"] == 100
+    assert part["total_packets"] <= full["total_packets"]
+
+
 def test_pcap_source_through_monitor():
-    source = PcapFileTrafficSource(SMALLEST_PCAP, batch_size=1000)
+    source = CaptureFileTrafficSource(SMALLEST_PCAP, batch_size=1000)
     settings = MonitorSettings(bytes_per_second_alert_threshold=1.0, alert_cooldown_seconds=0)
     monitor = TrafficMonitor(source, settings, alert_cooldown_seconds=0)
     total_bytes = 0

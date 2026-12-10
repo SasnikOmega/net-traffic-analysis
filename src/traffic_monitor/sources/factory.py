@@ -7,7 +7,9 @@ from pathlib import Path
 from typing import Callable, Optional, TextIO
 
 from traffic_monitor.sources.base import TrafficSource
-from traffic_monitor.sources.formats.pcap import PcapFileTrafficSource, assess_pcap_import_requirements
+from traffic_monitor.sources.formats.capture import CaptureFileTrafficSource
+from traffic_monitor.sources.formats.packet_slice import PacketSlice
+from traffic_monitor.sources.formats.pcap import assess_pcap_import_requirements
 from traffic_monitor.sources.formats.registry import CaptureFormat, detect_capture_format
 from traffic_monitor.sources.psutil_counters import PsutilCounterTrafficSource
 from traffic_monitor.sources.requirements import RequirementLevel, assess_real_source_requirements
@@ -88,6 +90,7 @@ def resolve_traffic_source(
     prefer_real: bool = False,
     pcap_path: Optional[Path] = None,
     pcap_batch_size: int = 500,
+    pcap_slice: PacketSlice | None = None,
     intensity_bytes: int = 12_000,
     seed: int | None = 42,
     interactive: bool | None = None,
@@ -104,6 +107,7 @@ def resolve_traffic_source(
         return _resolve_pcap_source(
             pcap_path=pcap_path,
             batch_size=pcap_batch_size,
+            packet_slice=pcap_slice,
             sim=sim,
             interactive=interactive,
             auto_fallback=auto_fallback,
@@ -143,6 +147,7 @@ def _resolve_pcap_source(
     *,
     pcap_path: Path,
     batch_size: int,
+    packet_slice: PacketSlice | None,
     sim: SimulatedTrafficSource,
     interactive: bool | None,
     auto_fallback: bool,
@@ -176,7 +181,7 @@ def _resolve_pcap_source(
             err_stream=err_stream,
             reason="Файл PCAP не найден",
         )
-    if fmt != CaptureFormat.PCAP:
+    if fmt not in (CaptureFormat.PCAP, CaptureFormat.PCAPNG):
         from traffic_monitor.sources.requirements import RequirementIssue
 
         return _fallback_on_failure(
@@ -184,7 +189,7 @@ def _resolve_pcap_source(
             errors=[
                 RequirementIssue(
                     RequirementLevel.ERROR,
-                    "Поддерживается classic PCAP; PCAP-NG и другие форматы — в планах",
+                    "Неподдерживаемый формат файла (нужен PCAP или PCAP-NG)",
                 )
             ],
             interactive=interactive,
@@ -193,12 +198,16 @@ def _resolve_pcap_source(
             err_stream=err_stream,
             reason="Формат захвата не поддержан",
         )
+    slice_label = (packet_slice or PacketSlice()).as_display()
     print(
-        f"Режим --pcap: {pcap_path.name} (батч до {batch_size} кадров на цикл)",
+        f"Режим --pcap: {pcap_path.name} ({fmt.value}), срез `{slice_label}`, "
+        f"батч до {batch_size} кадров на цикл",
         file=err_stream,
     )
     return SourceResolution(
-        source=PcapFileTrafficSource(pcap_path, batch_size=batch_size),
+        source=CaptureFileTrafficSource(
+            pcap_path, batch_size=batch_size, packet_slice=packet_slice
+        ),
         mode=SourceMode.PCAP_FILE,
         fell_back_to_simulation=False,
     )

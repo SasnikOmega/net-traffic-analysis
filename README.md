@@ -41,6 +41,8 @@ python -m pip install -r requirements-real.txt
 python -m traffic_monitor --real       # счётчики интерфейсов; между циклами — пауза 1 с
 python -m traffic_monitor --real --auto-fallback   # при ошибке сразу симуляция
 python -m traffic_monitor --pcap pcaps\10.0.0.40.dradis.heartbleed.pcap --cycles 10
+python -m traffic_monitor --pcap pcaps\BIG.pcap --pcap-slice 0:20000:1
+python -m traffic_monitor.validation.capture_catalog
 ```
 
 При критической ошибке `--real` в интерактивном терминале предложит **симуляцию (fallback)** или **выход**.
