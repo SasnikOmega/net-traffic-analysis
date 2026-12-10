@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO, Iterator, List, Optional, Tuple
@@ -44,6 +45,35 @@ def _iter_raw_frames(handle: BinaryIO, fmt: CaptureFormat) -> Iterator[Tuple[flo
             yield ts, buf
     except (dpkt.NeedData, ValueError) as exc:
         raise ValueError("ошибка чтения файла захвата") from exc
+
+
+def probe_capture_io(path: Path, *, sample_seconds: float = 2.0) -> tuple[int, int, float]:
+    """
+    Линейная калибровка: читаем сырье кадры до sample_seconds или EOF.
+    Возвращает (байт считано с диска, кадров, затраченное время).
+    """
+    if sample_seconds <= 0:
+        raise ValueError("sample_seconds должен быть > 0")
+    fmt = detect_capture_format(path)
+    if fmt == CaptureFormat.UNKNOWN:
+        raise ValueError(f"неизвестный формат: {path.name}")
+
+    started = time.perf_counter()
+    frames = 0
+    with path.open("rb") as handle:
+        raw = _iter_raw_frames(handle, fmt)
+        while True:
+            elapsed = time.perf_counter() - started
+            if elapsed >= sample_seconds:
+                break
+            try:
+                next(raw)
+                frames += 1
+            except StopIteration:
+                break
+        bytes_scanned = handle.tell()
+    elapsed_total = time.perf_counter() - started
+    return bytes_scanned, frames, elapsed_total
 
 
 @dataclass

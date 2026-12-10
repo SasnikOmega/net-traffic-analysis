@@ -8,6 +8,7 @@ from typing import Callable, Optional, TextIO
 
 from traffic_monitor.sources.base import TrafficSource
 from traffic_monitor.sources.formats.capture import CaptureFileTrafficSource
+from traffic_monitor.sources.formats.large_file_prompt import resolve_packet_slice_for_capture
 from traffic_monitor.sources.formats.packet_slice import PacketSlice
 from traffic_monitor.sources.formats.pcap import assess_pcap_import_requirements
 from traffic_monitor.sources.formats.registry import CaptureFormat, detect_capture_format
@@ -91,6 +92,10 @@ def resolve_traffic_source(
     pcap_path: Optional[Path] = None,
     pcap_batch_size: int = 500,
     pcap_slice: PacketSlice | None = None,
+    pcap_slice_explicit: bool = False,
+    max_pcap_analysis_seconds: float = 600.0,
+    force_full_pcap: bool = False,
+    auto_slice_large_pcap: bool = False,
     intensity_bytes: int = 12_000,
     seed: int | None = 42,
     interactive: bool | None = None,
@@ -108,6 +113,10 @@ def resolve_traffic_source(
             pcap_path=pcap_path,
             batch_size=pcap_batch_size,
             packet_slice=pcap_slice,
+            pcap_slice_explicit=pcap_slice_explicit,
+            max_analysis_seconds=max_pcap_analysis_seconds,
+            force_full=force_full_pcap,
+            auto_slice=auto_slice_large_pcap,
             sim=sim,
             interactive=interactive,
             auto_fallback=auto_fallback,
@@ -148,6 +157,10 @@ def _resolve_pcap_source(
     pcap_path: Path,
     batch_size: int,
     packet_slice: PacketSlice | None,
+    pcap_slice_explicit: bool,
+    max_analysis_seconds: float,
+    force_full: bool,
+    auto_slice: bool,
     sim: SimulatedTrafficSource,
     interactive: bool | None,
     auto_fallback: bool,
@@ -198,7 +211,22 @@ def _resolve_pcap_source(
             err_stream=err_stream,
             reason="Формат захвата не поддержан",
         )
-    slice_label = (packet_slice or PacketSlice()).as_display()
+    resolved_slice = packet_slice
+    if not pcap_slice_explicit:
+        resolved_slice = resolve_packet_slice_for_capture(
+            pcap_path,
+            None,
+            max_analysis_seconds=max_analysis_seconds,
+            force_full=force_full,
+            auto_slice=auto_slice,
+            interactive=interactive,
+            input_fn=input_fn,
+            err_stream=err_stream,
+        )
+    else:
+        resolved_slice = packet_slice
+
+    slice_label = (resolved_slice or PacketSlice()).as_display()
     print(
         f"Режим --pcap: {pcap_path.name} ({fmt.value}), срез `{slice_label}`, "
         f"батч до {batch_size} кадров на цикл",
@@ -206,7 +234,7 @@ def _resolve_pcap_source(
     )
     return SourceResolution(
         source=CaptureFileTrafficSource(
-            pcap_path, batch_size=batch_size, packet_slice=packet_slice
+            pcap_path, batch_size=batch_size, packet_slice=resolved_slice
         ),
         mode=SourceMode.PCAP_FILE,
         fell_back_to_simulation=False,

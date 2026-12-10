@@ -40,6 +40,21 @@ class TrafficPacket:
 
 
 @dataclass
+class SecurityMetrics:
+    """Признаки, полезные для эвристик атак (учебные пороги в presets)."""
+
+    packet_count: int = 0
+    packets_per_second: float = 0.0
+    syn_count: int = 0
+    syn_per_second: float = 0.0
+    icmp_count: int = 0
+    udp_packet_count: int = 0
+    unique_src_ips: int = 0
+    max_sources_to_one_dst: int = 0
+    max_dst_ports_per_src: int = 0
+
+
+@dataclass
 class TrafficWindow:
     """Агрегат за окно наблюдения."""
 
@@ -48,6 +63,7 @@ class TrafficWindow:
     total_bytes: int
     bytes_per_second: float
     by_protocol: Dict[str, int] = field(default_factory=dict)
+    security: SecurityMetrics = field(default_factory=SecurityMetrics)
 
 
 @dataclass(frozen=True)

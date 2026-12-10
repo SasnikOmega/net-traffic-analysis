@@ -4,21 +4,10 @@ from pathlib import Path
 from typing import Iterable, List, Sequence
 
 from traffic_monitor.sources.formats.capture import CaptureSummary, summarize_capture_file
-from traffic_monitor.sources.formats.packet_slice import PacketSlice
+from traffic_monitor.sources.formats.large_file_policy import default_slice_for_catalog
 from traffic_monitor.sources.formats.registry import CaptureFormat, detect_capture_format
 
-LARGE_CAPTURE_BYTES = 50 * 1024 * 1024
-_LARGE_SLICE = PacketSlice(start=0, stop=20_000, step=1)
-_SAMPLE_SLICE = PacketSlice(start=0, stop=5_000, step=5)
-
-
-def default_slice_for_file(path: Path) -> PacketSlice | None:
-    size = path.stat().st_size
-    if size >= LARGE_CAPTURE_BYTES:
-        return _LARGE_SLICE
-    if size >= 10 * 1024 * 1024:
-        return _SAMPLE_SLICE
-    return None
+default_slice_for_file = default_slice_for_catalog
 
 
 def run_capture_catalog(
