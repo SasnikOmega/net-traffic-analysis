@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
+from pathlib import Path
 from typing import Sequence
 
 from traffic_monitor.alerts.observer import CollectingAlertListener
@@ -25,6 +26,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--real",
         action="store_true",
         help="Счётчики интерфейсов ОС через psutil (после проверки требований).",
+    )
+    mode.add_argument(
+        "--pcap",
+        type=Path,
+        metavar="FILE",
+        help="Офлайн-дамп classic PCAP (dpkt, батчами).",
     )
     parser.add_argument(
         "--auto-fallback",
@@ -54,9 +61,9 @@ def run_demo(argv: Sequence[str] | None = None) -> int:
         print("Ошибка: --cycles должен быть >= 1", file=sys.stderr)
         return 2
 
-    prefer_real = bool(args.real)
     resolution = resolve_traffic_source(
-        prefer_real=prefer_real,
+        prefer_real=bool(args.real),
+        pcap_path=args.pcap,
         auto_fallback=args.auto_fallback,
     )
 
@@ -71,6 +78,7 @@ def run_demo(argv: Sequence[str] | None = None) -> int:
     mode_label = {
         SourceMode.SIMULATED: "симуляция",
         SourceMode.REAL_COUNTERS: "реальные счётчики (psutil)",
+        SourceMode.PCAP_FILE: "файл PCAP",
     }[resolution.mode]
     if resolution.fell_back_to_simulation:
         mode_label += " (fallback)"
@@ -78,13 +86,21 @@ def run_demo(argv: Sequence[str] | None = None) -> int:
     print(f"Источник: {mode_label}")
 
     windows = []
-    for i in range(args.cycles):
-        if resolution.mode == SourceMode.REAL_COUNTERS and i > 0:
-            time.sleep(settings.window_seconds)
-        if resolution.mode == SourceMode.SIMULATED:
+    if resolution.mode == SourceMode.PCAP_FILE:
+        for i in range(args.cycles):
+            if getattr(resolution.source, "exhausted", False):
+                break
             windows.append(monitor.run_cycle(now=1000.0 + i * settings.window_seconds))
-        else:
-            windows.append(monitor.run_cycle())
+            if getattr(resolution.source, "exhausted", False):
+                break
+    else:
+        for i in range(args.cycles):
+            if resolution.mode == SourceMode.REAL_COUNTERS and i > 0:
+                time.sleep(settings.window_seconds)
+            if resolution.mode == SourceMode.SIMULATED:
+                windows.append(monitor.run_cycle(now=1000.0 + i * settings.window_seconds))
+            else:
+                windows.append(monitor.run_cycle())
 
     for i, w in enumerate(windows, start=1):
         top = max(w.by_protocol, key=w.by_protocol.get) if w.by_protocol else "—"

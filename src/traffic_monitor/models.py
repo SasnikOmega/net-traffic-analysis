@@ -1,16 +1,34 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict
+from typing import Dict, Optional
+
+
+@dataclass(frozen=True)
+class PacketDetails:
+    """Расширенные поля; источник заполняет только то, что знает."""
+
+    timestamp: Optional[float] = None
+    src_ip: Optional[str] = None
+    dst_ip: Optional[str] = None
+    src_port: Optional[int] = None
+    dst_port: Optional[int] = None
+    tcp_flags: Optional[int] = None
+
+    def __post_init__(self) -> None:
+        for port in (self.src_port, self.dst_port):
+            if port is not None and not (0 <= port <= 65535):
+                raise ValueError("порт должен быть в диапазоне 0..65535")
 
 
 @dataclass(frozen=True)
 class TrafficPacket:
-    """Один учётный фрагмент трафика (упрощённо — не полный IP-пакет)."""
+    """Учётная единица трафика для агрегатора и будущих графиков."""
 
     protocol: str
     bytes_count: int
     direction: str  # "in" | "out"
+    details: Optional[PacketDetails] = None
 
     def __post_init__(self) -> None:
         if self.bytes_count < 0:

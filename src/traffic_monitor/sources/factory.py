@@ -3,9 +3,12 @@ from __future__ import annotations
 import sys
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable, TextIO
+from pathlib import Path
+from typing import Callable, Optional, TextIO
 
 from traffic_monitor.sources.base import TrafficSource
+from traffic_monitor.sources.formats.pcap import PcapFileTrafficSource, assess_pcap_import_requirements
+from traffic_monitor.sources.formats.registry import CaptureFormat, detect_capture_format
 from traffic_monitor.sources.psutil_counters import PsutilCounterTrafficSource
 from traffic_monitor.sources.requirements import RequirementLevel, assess_real_source_requirements
 from traffic_monitor.sources.simulated import SimulatedTrafficSource
@@ -14,6 +17,7 @@ from traffic_monitor.sources.simulated import SimulatedTrafficSource
 class SourceMode(str, Enum):
     SIMULATED = "simulated"
     REAL_COUNTERS = "real_counters"
+    PCAP_FILE = "pcap_file"
 
 
 @dataclass(frozen=True)
@@ -35,11 +39,12 @@ def _emit_issues(issues, *, stream: TextIO) -> None:
 
 def prompt_fallback_or_exit(
     *,
+    reason: str = "Запрошенный режим недоступен",
     input_fn: Callable[[str], str] = input,
     stream: TextIO = sys.stdout,
 ) -> SourceMode:
     print(
-        "Режим --real недоступен. Переключиться на симуляцию или выйти?",
+        f"{reason}. Переключиться на симуляцию или выйти?",
         file=stream,
     )
     print("  [S] — симуляция (fallback)", file=stream)
@@ -53,9 +58,36 @@ def prompt_fallback_or_exit(
         print("Введите S (симуляция) или Q (выход).", file=stream)
 
 
+def _fallback_on_failure(
+    *,
+    sim: SimulatedTrafficSource,
+    errors,
+    interactive: bool | None,
+    auto_fallback: bool,
+    input_fn: Callable[[str], str],
+    err_stream: TextIO,
+    reason: str,
+) -> SourceResolution:
+    _emit_issues(errors, stream=err_stream)
+    is_interactive = _default_is_interactive() if interactive is None else interactive
+    if auto_fallback or not is_interactive:
+        print(
+            "Переключение на симуляцию (--auto-fallback или неинтерактивный запуск).",
+            file=err_stream,
+        )
+        return SourceResolution(source=sim, mode=SourceMode.SIMULATED, fell_back_to_simulation=True)
+    choice = prompt_fallback_or_exit(reason=reason, input_fn=input_fn)
+    if choice == SourceMode.SIMULATED:
+        print("Используется симуляция (fallback).", file=err_stream)
+        return SourceResolution(source=sim, mode=SourceMode.SIMULATED, fell_back_to_simulation=True)
+    raise SystemExit(1)
+
+
 def resolve_traffic_source(
     *,
-    prefer_real: bool,
+    prefer_real: bool = False,
+    pcap_path: Optional[Path] = None,
+    pcap_batch_size: int = 500,
     intensity_bytes: int = 12_000,
     seed: int | None = 42,
     interactive: bool | None = None,
@@ -68,6 +100,16 @@ def resolve_traffic_source(
     предупреждения, при критических ошибках — fallback или выход.
     """
     sim = SimulatedTrafficSource(intensity_bytes=intensity_bytes, seed=seed)
+    if pcap_path is not None:
+        return _resolve_pcap_source(
+            pcap_path=pcap_path,
+            batch_size=pcap_batch_size,
+            sim=sim,
+            interactive=interactive,
+            auto_fallback=auto_fallback,
+            input_fn=input_fn,
+            err_stream=err_stream,
+        )
     if not prefer_real:
         return SourceResolution(source=sim, mode=SourceMode.SIMULATED, fell_back_to_simulation=False)
 
@@ -86,19 +128,77 @@ def resolve_traffic_source(
             fell_back_to_simulation=False,
         )
 
-    _emit_issues(report.errors, stream=err_stream)
-    is_interactive = _default_is_interactive() if interactive is None else interactive
+    return _fallback_on_failure(
+        sim=sim,
+        errors=report.errors,
+        interactive=interactive,
+        auto_fallback=auto_fallback,
+        input_fn=input_fn,
+        err_stream=err_stream,
+        reason="Режим --real недоступен",
+    )
 
-    if auto_fallback or not is_interactive:
-        print(
-            "Переключение на симуляцию (--auto-fallback или неинтерактивный запуск).",
-            file=err_stream,
+
+def _resolve_pcap_source(
+    *,
+    pcap_path: Path,
+    batch_size: int,
+    sim: SimulatedTrafficSource,
+    interactive: bool | None,
+    auto_fallback: bool,
+    input_fn: Callable[[str], str],
+    err_stream: TextIO,
+) -> SourceResolution:
+    report = assess_pcap_import_requirements()
+    if report.warnings:
+        _emit_issues(report.warnings, stream=err_stream)
+    if not report.can_use_real:
+        return _fallback_on_failure(
+            sim=sim,
+            errors=report.errors,
+            interactive=interactive,
+            auto_fallback=auto_fallback,
+            input_fn=input_fn,
+            err_stream=err_stream,
+            reason="Импорт PCAP недоступен",
         )
-        return SourceResolution(source=sim, mode=SourceMode.SIMULATED, fell_back_to_simulation=True)
+    try:
+        fmt = detect_capture_format(pcap_path)
+    except FileNotFoundError as exc:
+        from traffic_monitor.sources.requirements import RequirementIssue
 
-    choice = prompt_fallback_or_exit(input_fn=input_fn)
-    if choice == SourceMode.SIMULATED:
-        print("Используется симуляция (fallback).", file=err_stream)
-        return SourceResolution(source=sim, mode=SourceMode.SIMULATED, fell_back_to_simulation=True)
+        return _fallback_on_failure(
+            sim=sim,
+            errors=[RequirementIssue(RequirementLevel.ERROR, str(exc))],
+            interactive=interactive,
+            auto_fallback=auto_fallback,
+            input_fn=input_fn,
+            err_stream=err_stream,
+            reason="Файл PCAP не найден",
+        )
+    if fmt != CaptureFormat.PCAP:
+        from traffic_monitor.sources.requirements import RequirementIssue
 
-    raise SystemExit(1)
+        return _fallback_on_failure(
+            sim=sim,
+            errors=[
+                RequirementIssue(
+                    RequirementLevel.ERROR,
+                    "Поддерживается classic PCAP; PCAP-NG и другие форматы — в планах",
+                )
+            ],
+            interactive=interactive,
+            auto_fallback=auto_fallback,
+            input_fn=input_fn,
+            err_stream=err_stream,
+            reason="Формат захвата не поддержан",
+        )
+    print(
+        f"Режим --pcap: {pcap_path.name} (батч до {batch_size} кадров на цикл)",
+        file=err_stream,
+    )
+    return SourceResolution(
+        source=PcapFileTrafficSource(pcap_path, batch_size=batch_size),
+        mode=SourceMode.PCAP_FILE,
+        fell_back_to_simulation=False,
+    )

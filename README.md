@@ -6,8 +6,9 @@
 
 1. **Источники данных** — симулятор (`--sim`, по умолчанию), реальные счётчики ОС (`--real` после проверки требований), адаптер для своих поставщиков.
 2. **Агрегация** — объём за окно, байт/с, разбивка по протоколам (упрощённо).
-3. **Правила и алерты** — порог по метрике (по умолчанию байт/с), оповещение подписчиков.
-4. **API ядра** — класс `TrafficMonitor`: один вызов `run_cycle()` = опрос → агрегация → проверка правил.
+3. **Правила и алерты** — цепочка правил, пороги, подавление повторов алертов (cooldown).
+4. **PCAP** — офлайн classic PCAP батчами (`--pcap`, библиотека `dpkt`).
+5. **API ядра** — класс `TrafficMonitor`: один вызов `run_cycle()` = опрос → агрегация → проверка правил.
 
 ## Требования
 
@@ -19,6 +20,7 @@
 ```bash
 cd final_project
 python -m pip install -r requirements.txt
+python -m pip install -r requirements-pcap.txt   # опционально, для --pcap
 python -m pytest
 ```
 
@@ -38,6 +40,7 @@ python -m traffic_monitor              # симуляция (по умолчан
 python -m pip install -r requirements-real.txt
 python -m traffic_monitor --real       # счётчики интерфейсов; между циклами — пауза 1 с
 python -m traffic_monitor --real --auto-fallback   # при ошибке сразу симуляция
+python -m traffic_monitor --pcap pcaps\10.0.0.40.dradis.heartbleed.pcap --cycles 10
 ```
 
 При критической ошибке `--real` в интерактивном терминале предложит **симуляцию (fallback)** или **выход**.
@@ -59,3 +62,4 @@ GUI (wxPython) пока **не реализован** — по плану тон
 - Черновик ТЗ и архитектуры: `docs/tz-architecture.md`
 - Диаграмма классов (Mermaid): `docs/class-diagram.md`
 - Журнал решений: `architecture-journal.md`
+- Промежуточный review: `docs/mid-review.md`

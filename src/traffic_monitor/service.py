@@ -2,11 +2,14 @@ from __future__ import annotations
 
 from typing import Iterable, List, Optional
 
+from traffic_monitor.alerts.dedup import DeduplicatingAlertNotifier
 from traffic_monitor.alerts.observer import AlertNotifier
 from traffic_monitor.aggregation.aggregator import TrafficAggregator
 from traffic_monitor.analysis.strategy import BytesPerSecondStrategy
 from traffic_monitor.config import MonitorSettings
 from traffic_monitor.models import TrafficWindow
+from traffic_monitor.rules.base import TrafficRule
+from traffic_monitor.rules.chain import RuleChain
 from traffic_monitor.rules.threshold import ThresholdRule
 from traffic_monitor.sources.base import TrafficSource
 
@@ -22,16 +25,25 @@ class TrafficMonitor:
         source: TrafficSource,
         settings: MonitorSettings,
         *,
-        rules: Optional[Iterable[ThresholdRule]] = None,
+        rules: Optional[Iterable[TrafficRule]] = None,
         notifier: Optional[AlertNotifier] = None,
         aggregator: Optional[TrafficAggregator] = None,
+        alert_cooldown_seconds: float | None = None,
     ) -> None:
         self._source = source
         self._settings = settings
         self._aggregator = aggregator or TrafficAggregator(settings.window_seconds)
-        self._notifier = notifier or AlertNotifier()
+        cooldown = (
+            settings.alert_cooldown_seconds
+            if alert_cooldown_seconds is None
+            else alert_cooldown_seconds
+        )
+        if notifier is None:
+            self._notifier: AlertNotifier = DeduplicatingAlertNotifier(cooldown)
+        else:
+            self._notifier = notifier
         if rules is None:
-            self._rules = [
+            rule_list: list[TrafficRule] = [
                 ThresholdRule(
                     name="high_throughput",
                     strategy=BytesPerSecondStrategy(),
@@ -39,7 +51,8 @@ class TrafficMonitor:
                 )
             ]
         else:
-            self._rules = list(rules)
+            rule_list = list(rules)
+        self._rule_chain = RuleChain(rule_list)
 
     @property
     def notifier(self) -> AlertNotifier:
@@ -53,10 +66,8 @@ class TrafficMonitor:
         else:
             self._aggregator.add_packets(packets)
             window = self._aggregator.build_window()
-        for rule in self._rules:
-            alert = rule.evaluate(window)
-            if alert is not None:
-                self._notifier.notify(alert)
+        for alert in self._rule_chain.evaluate(window):
+            self._notifier.notify(alert)
         return window
 
     def run_cycles(self, count: int, *, time_step: float = 1.0, start_time: float = 0.0) -> List[TrafficWindow]:
