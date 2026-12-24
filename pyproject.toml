@@ -1,12 +1,13 @@
 [project]
 name = "traffic-monitor"
 version = "0.1.0"
-description = "Прототип ядра мониторинга сетевого трафика (учебный проект, тема 4)"
+description = "Мониторинг и анализ сетевого трафика: симуляция, psutil, PCAP, правила и алерты"
 requires-python = ">=3.10"
 
 [project.optional-dependencies]
 real = ["psutil>=5.9,<8"]
 pcap = ["dpkt>=1.9,<2"]
+gui = ["wxPython>=4.2,<5", "matplotlib>=3.8,<4"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

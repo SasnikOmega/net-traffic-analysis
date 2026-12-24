@@ -19,6 +19,9 @@ class AlertNotifier:
     def subscribe(self, listener: AlertListener) -> None:
         self._listeners.append(listener)
 
+    def clear_listeners(self) -> None:
+        self._listeners.clear()
+
     def notify(self, alert: Alert) -> None:
         for listener in list(self._listeners):
             listener.on_alert(alert)

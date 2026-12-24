@@ -41,7 +41,7 @@ class TrafficPacket:
 
 @dataclass
 class SecurityMetrics:
-    """Признаки, полезные для эвристик атак (учебные пороги в presets)."""
+    """Счётчики за окно для правил (пороги задаются в presets)."""
 
     packet_count: int = 0
     packets_per_second: float = 0.0

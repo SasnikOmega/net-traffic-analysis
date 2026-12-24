@@ -95,22 +95,26 @@ class CaptureBatchReader:
     def capture_format(self) -> CaptureFormat:
         return self._format
 
-    def iter_batches(self) -> Iterator[List[TrafficPacket]]:
+    def iter_batches(self) -> Iterator[tuple[List[TrafficPacket], int, int]]:
+        """Пакет, число кадров среза в пакете, позиция в файле (байт) после чтения."""
         stats = {"frames_seen": 0, "frames_selected": 0}
         with self.path.open("rb") as handle:
             raw = _iter_raw_frames(handle, self._format)
             batch: List[TrafficPacket] = []
+            frames_in_batch = 0
             for _idx, ts, buf in select_frames(raw, self.packet_slice):
                 stats["frames_seen"] = max(stats["frames_seen"], _idx + 1)
                 stats["frames_selected"] += 1
+                frames_in_batch += 1
                 packet = _packet_from_frame(ts, buf)
                 if packet is not None:
                     batch.append(packet)
                 if len(batch) >= self.batch_size:
-                    yield batch
+                    yield batch, frames_in_batch, handle.tell()
                     batch = []
-            if batch:
-                yield batch
+                    frames_in_batch = 0
+            if batch or frames_in_batch:
+                yield batch, frames_in_batch, handle.tell()
         self._last_stats = stats
 
     def read_next_batch(self, state: Optional[_CaptureReadState]) -> tuple[List[TrafficPacket], _CaptureReadState]:
@@ -124,12 +128,16 @@ class _CaptureReadState:
         self._reader = reader
         self._iterator = reader.iter_batches()
         self._exhausted = False
+        self.frames_selected_total = 0
+        self.bytes_read = 0
 
     def read_next(self) -> tuple[List[TrafficPacket], _CaptureReadState]:
         if self._exhausted:
             return [], self
         try:
-            batch = next(self._iterator)
+            batch, frames_in_batch, file_pos = next(self._iterator)
+            self.frames_selected_total += frames_in_batch
+            self.bytes_read = file_pos
             return batch, self
         except StopIteration:
             self._exhausted = True
@@ -218,6 +226,35 @@ class CaptureFileTrafficSource(TrafficSource):
         )
         self._state: _CaptureReadState | None = None
         self.exhausted = False
+
+    @property
+    def path(self) -> Path:
+        return self._reader.path
+
+    @property
+    def packet_slice(self) -> PacketSlice | None:
+        return self._reader.packet_slice
+
+    def selected_frame_budget(self) -> int | None:
+        """Сколько кадров среза максимум обработать; None — весь файл (без stop в срезе)."""
+        sl = self.packet_slice
+        if sl is None:
+            return None
+        if sl.stop is None:
+            return None
+        return len(range(sl.start, sl.stop, sl.step))
+
+    @property
+    def frames_selected_total(self) -> int:
+        if self._state is None:
+            return 0
+        return self._state.frames_selected_total
+
+    @property
+    def bytes_read_from_file(self) -> int:
+        if self._state is None:
+            return 0
+        return self._state.bytes_read
 
     def read_packets(self) -> List[TrafficPacket]:
         packets, self._state = self._reader.read_next_batch(self._state)

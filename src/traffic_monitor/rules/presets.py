@@ -16,7 +16,7 @@ from traffic_monitor.analysis.strategy import BytesPerSecondStrategy
 from traffic_monitor.rules.base import TrafficRule
 from traffic_monitor.rules.threshold import ThresholdRule
 
-# Учебные пороги для офлайн-окон / батчей PCAP; не NIST — настраиваются в коде (позже YAML).
+# Пороги подобраны под офлайн-окна и батчи PCAP; правятся в коде (позже YAML).
 _DEFAULT_BANDWIDTH_BPS = 300_000.0
 
 
@@ -100,14 +100,14 @@ PRESET_CATALOG: Dict[str, AttackPresetInfo] = {
     ),
     "fan_in_ddos": AttackPresetInfo(
         "fan_in_ddos",
-        "Fan-in / DDoS",
-        "Много источников на один IP назначения.",
+        "Много источников на один адрес",
+        "Заметно много разных отправителей на одно назначение.",
         ("fan_in_ddos",),
     ),
     "common_attacks": AttackPresetInfo(
         "common_attacks",
-        "Типовые атаки (набор)",
-        "Все эвристики выше с учебными порогами — для демо на PCAP.",
+        "Всё сразу",
+        "Все проверки из списка выше одним набором — удобно для PCAP.",
         (
             "bandwidth_flood",
             "packet_flood",
@@ -143,7 +143,7 @@ def list_preset_ids() -> List[str]:
 
 
 def describe_presets_text() -> str:
-    lines = ["Доступные пресеты правил (--preset):"]
+    lines = ["Пресеты для --preset:"]
     for pid in list_preset_ids():
         info = PRESET_CATALOG[pid]
         lines.append(f"  {pid}: {info.title} — {info.description}")

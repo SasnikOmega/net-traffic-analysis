@@ -1,0 +1,275 @@
+@startuml traffic_monitor_class_diagram
+' Диаграмма классов проекта traffic_monitor (src/traffic_monitor/).
+' Рендер: plantuml.com, VS Code PlantUML, и т.п. → PNG / SVG для отчёта.
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam linetype polyline
+skinparam nodesep 40
+skinparam ranksep 35
+
+title Мониторинг сетевого трафика — диаграмма классов
+
+package "Модели (models)" as pkg_models {
+  class PacketDetails {
+    +timestamp: Optional[float]
+    +src_ip, dst_ip: Optional[str]
+    +src_port, dst_port: Optional[int]
+    +tcp_flags: Optional[int]
+  }
+  class TrafficPacket {
+    +protocol: str
+    +bytes_count: int
+    +direction: str
+    +details: Optional[PacketDetails]
+  }
+  class SecurityMetrics {
+    +packet_count: int
+    +packets_per_second: float
+    +syn_count: int
+    +syn_per_second: float
+    +max_dst_ports_per_src: int
+    +max_sources_to_one_dst: int
+  }
+  class TrafficWindow {
+    +started_at, ended_at: float
+    +total_bytes: int
+    +bytes_per_second: float
+    +by_protocol: Dict[str, int]
+    +security: SecurityMetrics
+  }
+  class Alert {
+    +rule_name: str
+    +message: str
+    +metric_value: float
+    +threshold: float
+  }
+  TrafficPacket o-- PacketDetails
+  TrafficWindow *-- SecurityMetrics
+}
+
+package "Конфигурация" as pkg_cfg {
+  class MonitorSettings {
+    +window_seconds: float
+    +bytes_per_second_alert_threshold: float
+    +alert_cooldown_seconds: float
+  }
+}
+
+package "Источники (sources)" as pkg_src {
+  abstract class TrafficSource {
+    +{abstract} read_packets(): List[TrafficPacket]
+  }
+  class SimulatedTrafficSource
+  class CaptureFileTrafficSource {
+    +path: Path
+    +exhausted: bool
+  }
+  class PsutilCounterTrafficSource
+  class ScenarioTrafficSource
+  class CallableTrafficSourceAdapter
+  class CaptureBatchReader {
+    +path: Path
+    +batch_size: int
+    +packet_slice: Optional[PacketSlice]
+    +iter_batches()
+  }
+  class PacketSlice {
+    +start, stop, step
+    +as_display(): str
+  }
+  class SourceResolution {
+    +source: TrafficSource
+    +mode: SourceMode
+    +fell_back_to_simulation: bool
+  }
+  class SourceFactory <<utility>> {
+    +resolve_traffic_source(...): SourceResolution
+  }
+
+  TrafficSource <|-- SimulatedTrafficSource
+  TrafficSource <|-- CaptureFileTrafficSource
+  TrafficSource <|-- PsutilCounterTrafficSource
+  TrafficSource <|-- ScenarioTrafficSource
+  TrafficSource <|-- CallableTrafficSourceAdapter
+  CaptureFileTrafficSource --> CaptureBatchReader : использует
+  CaptureBatchReader ..> PacketSlice
+  SourceFactory ..> SourceResolution
+  SourceFactory ..> TrafficSource : создаёт
+}
+
+package "Агрегация" as pkg_agg {
+  class TrafficAggregator {
+    +add_packets(packets, now?)
+    +build_window(now?): TrafficWindow
+  }
+  TrafficAggregator ..> TrafficPacket : принимает
+  TrafficAggregator ..> TrafficWindow : собирает
+}
+
+package "Метрики и правила" as pkg_rules {
+  abstract class ThresholdMetricStrategy {
+    +{abstract} value(window): float
+    +{abstract} metric_name: str
+  }
+  class BytesPerSecondStrategy
+  class TotalBytesStrategy
+  class PacketsPerSecondStrategy
+  class SynCountStrategy
+  class SynPerSecondStrategy
+  class IcmpCountStrategy
+  class UdpPacketCountStrategy
+  class MaxDstPortsPerSrcStrategy
+  class MaxSourcesToOneDstStrategy
+
+  interface TrafficRule <<interface>> {
+    +name: str
+    +evaluate(window): Optional[Alert]
+  }
+  class ThresholdRule {
+    +name: str
+    -strategy: ThresholdMetricStrategy
+    -threshold: float
+    +evaluate(window): Optional[Alert]
+  }
+
+  abstract class RuleChainLink {
+    +set_next(link)
+    +handle(window): List[Alert]
+    +{abstract} _evaluate(window): Optional[Alert]
+  }
+  class ThresholdRuleLink
+  class RuleChain {
+    +evaluate(window): List[Alert]
+  }
+
+  class PresetsCatalog <<utility>> {
+    +PRESET_CATALOG
+    +build_rules_for_presets(...): List[TrafficRule]
+  }
+
+  ThresholdMetricStrategy <|-- BytesPerSecondStrategy
+  ThresholdMetricStrategy <|-- TotalBytesStrategy
+  ThresholdMetricStrategy <|-- PacketsPerSecondStrategy
+  ThresholdMetricStrategy <|-- SynCountStrategy
+  ThresholdMetricStrategy <|-- SynPerSecondStrategy
+  ThresholdMetricStrategy <|-- IcmpCountStrategy
+  ThresholdMetricStrategy <|-- UdpPacketCountStrategy
+  ThresholdMetricStrategy <|-- MaxDstPortsPerSrcStrategy
+  ThresholdMetricStrategy <|-- MaxSourcesToOneDstStrategy
+
+  ThresholdRule ..|> TrafficRule
+  ThresholdRule --> ThresholdMetricStrategy
+  ThresholdRule ..> Alert : может создать
+
+  RuleChainLink <|-- ThresholdRuleLink
+  ThresholdRuleLink --> TrafficRule
+  RuleChain o-- RuleChainLink : head
+  RuleChain ..> TrafficWindow
+  RuleChain ..> Alert
+
+  PresetsCatalog ..> ThresholdRule : собирает
+}
+
+package "Алерты (alerts)" as pkg_alerts {
+  interface AlertListener <<interface>> {
+    +on_alert(alert)
+  }
+  class AlertNotifier {
+    +subscribe(listener)
+    +clear_listeners()
+    +notify(alert)
+  }
+  class DeduplicatingAlertNotifier {
+    -cooldown_seconds: float
+    +notify(alert)
+  }
+  class CollectingAlertListener {
+    +alerts: List[Alert]
+    +on_alert(alert)
+  }
+  DeduplicatingAlertNotifier --|> AlertNotifier
+  CollectingAlertListener ..|> AlertListener
+  AlertNotifier ..> AlertListener
+  AlertNotifier ..> Alert
+}
+
+package "Ядро (service)" as pkg_core {
+  class TrafficMonitor {
+    -source: TrafficSource
+    -aggregator: TrafficAggregator
+    -rule_chain: RuleChain
+    -notifier: AlertNotifier
+    -settings: MonitorSettings
+    +run_cycle(now?): TrafficWindow
+    +run_cycles(count, ...): List[TrafficWindow]
+  }
+}
+
+package "Сеанс анализа (session)" as pkg_session {
+  class AnalysisRunConfig {
+    +source, mode, settings
+    +rules, planned_cycles
+  }
+  class AnalysisRunResult {
+    +windows: List[TrafficWindow]
+    +alerts: List[Alert]
+    +cancelled: bool
+  }
+  class AnalysisRunner <<utility>> {
+    +run_analysis(config, progress?, cancel?): AnalysisRunResult
+  }
+  class CliRunner <<utility>> {
+    +run_cli_demo(config): int
+  }
+}
+
+package "GUI (wx)" as pkg_gui {
+  class MainFrame
+  class PrepareAnalysisDialog
+  class AnalysisProgressDialog
+  class ResultsDialog
+  class ChartDialog
+}
+
+TrafficMonitor --> TrafficSource
+TrafficMonitor --> TrafficAggregator
+TrafficMonitor --> RuleChain
+TrafficMonitor --> AlertNotifier
+TrafficMonitor --> MonitorSettings
+TrafficMonitor ..> TrafficWindow : возвращает
+
+AnalysisRunner ..> TrafficMonitor : создаёт на цикл
+AnalysisRunner ..> AnalysisRunConfig
+AnalysisRunner ..> AnalysisRunResult
+AnalysisRunner ..> CollectingAlertListener
+
+MainFrame ..> AnalysisRunner : вызывает
+MainFrame ..> SourceFactory : PCAP / real
+PrepareAnalysisDialog ..> PresetsCatalog
+ResultsDialog ..> ChartDialog
+ChartDialog ..> AnalysisRunResult
+
+note bottom of ThresholdMetricStrategy
+  **Стратегия** — выбор метрики
+  для порогового правила
+end note
+
+note bottom of RuleChainLink
+  **Цепочка обязанностей** —
+  каждое правило в отдельном звене;
+  все звенья обходят одно окно
+end note
+
+note bottom of TrafficSource
+  **Адаптер** — CallableTrafficSourceAdapter;
+  симуляция, PCAP, psutil, сценарии
+end note
+
+note bottom of AlertNotifier
+  **Наблюдатель** — подписчики
+  на AlertNotifier; dedup по rule_name
+end note
+
+@enduml

@@ -50,7 +50,7 @@ def prompt_fallback_or_exit(
         f"{reason}. Переключиться на симуляцию или выйти?",
         file=stream,
     )
-    print("  [S] — симуляция (fallback)", file=stream)
+    print("  [S] — симуляция", file=stream)
     print("  [Q] — выход", file=stream)
     while True:
         answer = input_fn("Ваш выбор [S/q]: ").strip().lower()
@@ -75,13 +75,13 @@ def _fallback_on_failure(
     is_interactive = _default_is_interactive() if interactive is None else interactive
     if auto_fallback or not is_interactive:
         print(
-            "Переключение на симуляцию (--auto-fallback или неинтерактивный запуск).",
+            "Берём симуляцию (--auto-fallback или запуск без терминала).",
             file=err_stream,
         )
         return SourceResolution(source=sim, mode=SourceMode.SIMULATED, fell_back_to_simulation=True)
     choice = prompt_fallback_or_exit(reason=reason, input_fn=input_fn)
     if choice == SourceMode.SIMULATED:
-        print("Используется симуляция (fallback).", file=err_stream)
+        print("Работаем в режиме симуляции.", file=err_stream)
         return SourceResolution(source=sim, mode=SourceMode.SIMULATED, fell_back_to_simulation=True)
     raise SystemExit(1)
 
@@ -131,8 +131,8 @@ def resolve_traffic_source(
         _emit_issues(report.warnings, stream=err_stream)
     if report.can_use_real:
         print(
-            "Режим --real: сбор по счётчикам интерфейсов (psutil). "
-            "Первый цикл — калибровка, без трафика.",
+            "--real: читаем счётчики интерфейсов (psutil). "
+            "Первый проход пустой — подстраиваем базу.",
             file=err_stream,
         )
         return SourceResolution(
@@ -228,8 +228,8 @@ def _resolve_pcap_source(
 
     slice_label = (resolved_slice or PacketSlice()).as_display()
     print(
-        f"Режим --pcap: {pcap_path.name} ({fmt.value}), срез `{slice_label}`, "
-        f"батч до {batch_size} кадров на цикл",
+        f"--pcap: {pcap_path.name} ({fmt.value}), срез `{slice_label}`, "
+        f"до {batch_size} кадров за цикл",
         file=err_stream,
     )
     return SourceResolution(

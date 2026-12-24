@@ -28,10 +28,25 @@ class SimulatedTrafficSource(TrafficSource):
             raise ValueError("intensity_bytes не может быть отрицательным")
         self._intensity = intensity_bytes
         self._protocols = tuple(protocols)
+        self._seed = seed
         self._rng = random.Random(seed)
         self._rich_details = rich_details
         self._time_origin = time_origin
         self._seq = 0
+
+    @property
+    def intensity_bytes(self) -> int:
+        return self._intensity
+
+    def fresh_copy(self) -> SimulatedTrafficSource:
+        """Копия с тем же seed — для проб без сдвига основного генератора."""
+        return SimulatedTrafficSource(
+            intensity_bytes=self._intensity,
+            protocols=self._protocols,
+            seed=self._seed,
+            rich_details=self._rich_details,
+            time_origin=self._time_origin,
+        )
 
     def read_packets(self) -> List[TrafficPacket]:
         if self._intensity == 0:

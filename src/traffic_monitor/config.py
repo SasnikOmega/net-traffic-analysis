@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 @dataclass
 class MonitorSettings:
-    """Настройки прототипа; пороги задаются здесь или в правилах явно."""
+    """Длина окна и пороги по умолчанию; правила могут задавать свои."""
 
     window_seconds: float = 1.0
     bytes_per_second_alert_threshold: float = 50_000.0
