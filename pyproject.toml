@@ -10,5 +10,5 @@ pcap = ["dpkt>=1.9,<2"]
 gui = ["wxPython>=4.2,<5", "matplotlib>=3.8,<4"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "tests"]
 testpaths = ["tests"]

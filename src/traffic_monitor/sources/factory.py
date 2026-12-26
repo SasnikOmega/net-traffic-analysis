@@ -54,7 +54,7 @@ def prompt_fallback_or_exit(
     print("  [Q] — выход", file=stream)
     while True:
         answer = input_fn("Ваш выбор [S/q]: ").strip().lower()
-        if answer in ("", "s", "sim", "y", "yes", "д", "ды"):
+        if answer in ("", "s", "sim", "y", "yes", "д", "да"):
             return SourceMode.SIMULATED
         if answer in ("q", "quit", "exit", "н", "нет"):
             raise SystemExit(1)

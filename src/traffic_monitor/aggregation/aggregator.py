@@ -75,15 +75,24 @@ class TrafficAggregator:
 
     def build_window(self, *, now: float | None = None) -> TrafficWindow:
         ts = time.time() if now is None else now
-        start = self._window_start if self._window_start is not None else ts
-        end = max(ts, start)
-        duration = end - start
-        if duration <= 0:
-            duration = self._window_seconds
-            start = end - duration
-        elif duration > self._window_seconds:
-            duration = self._window_seconds
-            start = end - duration
+        if self._window_start is None:
+            self._window_start = ts
+
+        start = self._window_start
+        # Не двигаем конец окна назад во времени (ошибка часов / now не по порядку).
+        end = ts if ts >= start else start
+        elapsed = end - start
+
+        if elapsed <= 0:
+            # Мгновенный срез или пустое окно — скорости 0, номинальная длина для метаданных.
+            rate_duration = self._window_seconds
+            interval_start = end - self._window_seconds
+            interval_end = end
+        else:
+            # Скорость по фактическому интервалу наблюдения, без «сжатия» до window_seconds.
+            rate_duration = elapsed
+            interval_start = start
+            interval_end = end
 
         by_protocol: Dict[str, int] = {}
         total = 0
@@ -91,11 +100,12 @@ class TrafficAggregator:
             total += p.bytes_count
             by_protocol[p.protocol] = by_protocol.get(p.protocol, 0) + p.bytes_count
 
-        bps = total / max(duration, 1e-9)
-        security = self._security_metrics(self._packets, duration)
+        bps = 0.0 if total == 0 else total / max(rate_duration, 1e-9)
+        security_duration = rate_duration if total > 0 else self._window_seconds
+        security = self._security_metrics(self._packets, security_duration)
         window = TrafficWindow(
-            started_at=start,
-            ended_at=end,
+            started_at=interval_start,
+            ended_at=interval_end,
             total_bytes=total,
             bytes_per_second=bps,
             by_protocol=by_protocol,

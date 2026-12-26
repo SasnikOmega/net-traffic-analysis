@@ -25,6 +25,24 @@ def test_aggregator_computes_bytes_per_second():
     assert w.by_protocol == {"TCP": 1000, "UDP": 500}
 
 
+def test_aggregator_rate_uses_elapsed_not_capped_window():
+    agg = TrafficAggregator(window_seconds=1.0)
+    agg.add_packets([TrafficPacket("TCP", 1000, "in")], now=0.0)
+    w = agg.build_window(now=5.0)
+    assert w.total_bytes == 1000
+    assert w.bytes_per_second == 200.0
+    assert w.ended_at - w.started_at == 5.0
+
+
+def test_aggregator_build_with_non_monotonic_now():
+    agg = TrafficAggregator(window_seconds=2.0)
+    agg.add_packets([TrafficPacket("UDP", 100, "in")], now=10.0)
+    w = agg.build_window(now=8.0)
+    assert w.total_bytes == 100
+    assert w.started_at == 8.0
+    assert w.ended_at == 10.0
+
+
 def test_packet_rejects_negative_bytes():
     try:
         TrafficPacket("TCP", -1, "in")
